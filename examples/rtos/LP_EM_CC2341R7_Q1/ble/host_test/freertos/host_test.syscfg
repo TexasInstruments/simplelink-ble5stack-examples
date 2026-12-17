@@ -1,0 +1,138 @@
+/*
+ * Copyright (c) 2018, Texas Instruments Incorporated
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ *
+ * *  Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ *
+ * *  Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * *  Neither the name of Texas Instruments Incorporated nor the names of
+ *    its contributors may be used to endorse or promote products derived
+ *    from this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS;
+ * OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+ * WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR
+ * OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
+ * EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+// @cliArgs --board /ti/boards/LP_EM_CC2341R7_Q1 --rtos freertos
+
+/*
+ *  host_test.syscfg
+ */
+
+const lpName = system.getScript("/ti/ble/ble_common.js").getLaunchPadName();
+
+/* ======== NVS ======== */
+var NVS = scripting.addModule("/ti/drivers/NVS");
+var nvs = NVS.addInstance();
+nvs.internalFlash.regionBase = system.getScript("/ti/ble/ble_common.js").getBondNVBaseAddress();
+nvs.internalFlash.regionSize = 0x3000;
+nvs.$name = "CONFIG_NVSINTERNAL";
+
+/* ======== RNG ======== */
+var RNG = scripting.addModule("/ti/drivers/RNG");
+RNG.rngReturnBehavior = "RNG_RETURN_BEHAVIOR_BLOCKING";
+
+/* ======== RCL ======== */
+const RCL = scripting.addModule("/ti/drivers/RCL");
+
+/* ======== POWER ======== */
+var Power = scripting.addModule("/ti/drivers/Power");
+if (lpName.match(/CC27\d\d/))
+{
+    Power.policyFunction = "PowerCC27XX_doWFI";
+}
+else if (lpName.match(/CC23\d1/))
+{
+    Power.policyFunction = "PowerCC23X1_doWFI";
+}
+else if (lpName.match(/CC23\d\d/))
+{
+    Power.policyFunction = "PowerCC23X0_doWFI";
+}
+
+/* ======== SPI ======== */
+var SPI = scripting.addModule("/ti/drivers/SPI");
+var spi0 = SPI.addInstance();
+spi0.$name = "CONFIG_SPI_0";
+if (system.deviceData.board.components.LP_SPI) {
+    spi0.$hardware = system.deviceData.board.components.LP_SPI;
+} else if (system.deviceData.board.components.SPI_BUS) {
+    spi0.$hardware = system.deviceData.board.components.SPI_BUS;
+}
+
+/* ======== Device ======== */
+// Note: The lprf_ccfg_settings.js script should be called before calling
+//       scripting.addModule("/ti/devices/radioconfig/custom")
+// Temporarily disable ti_devices_config.c generation
+var device = scripting.addModule("ti/devices/CCFG");
+const ccfgSettings = system.getScript("/ti/common/lprf_ccfg_settings.js").ccfgSettings;
+for(var setting in ccfgSettings)
+{
+    device[setting] = ccfgSettings[setting];
+}
+
+/* ======== RF Design ======== */
+var rfDesign = scripting.addModule("ti/devices/radioconfig/rfdesign");
+const rfDesignSettings = system.getScript("/ti/common/lprf_rf_design_settings.js").rfDesignSettings;
+for(var setting in rfDesignSettings)
+{
+    rfDesign[setting] = rfDesignSettings[setting];
+}
+
+/* ======== BLE ======== */
+var ble = scripting.addModule("/ti/ble/ble");
+ble.host = true;
+ble.deviceRole = "PERIPHERAL_CFG+CENTRAL_CFG";
+ble.bondManager = false;
+ble.extAdv = true;
+ble.maxConnNum = 1;
+ble.maxPDUSize = 255;
+ble.extVendorSpecificCmd = true;
+ble.vendorSpecificCmd = true;
+
+// CC2745R10_CS_EVM: enable 2x2 antenna setup by default
+if (lpName == "CC2745R10_CS_EVM")
+{
+    system.getScript("/ti/ble/ble_common.js").configureCS_EVMAntennas(ble, RCL);
+}
+
+/* ======== UART ======== */
+var UART = scripting.addModule("/ti/drivers/UART2", {}, false);
+var UART1 = UART.addInstance();
+UART1.$hardware = system.deviceData.board.components.XDS110UART;
+UART1.txPinInstance.initialOutputState = "High";
+UART1.$name = "CONFIG_UART2_0";
+
+/* ======== FreeRTOS ======== */
+const FreeRTOS    = scripting.addModule("/freertos/FreeRTOS");
+const Settings    = scripting.addModule("/ti/posix/freertos/Settings");
+
+FreeRTOS.heapSize         = 0x00004650;
+
+if (lpName.match(/CC27\d\d/))
+{
+    FreeRTOS.heapSize         = 0x00010000;
+}
+if (system.deviceData.deviceId.match(/CC2340R53/))
+{
+    FreeRTOS.heapSize         = 0x0000A000;
+}
+
+FreeRTOS.timerStackSize       = 0x00000180;
+FreeRTOS.idleStackSize        = 0x00000100;

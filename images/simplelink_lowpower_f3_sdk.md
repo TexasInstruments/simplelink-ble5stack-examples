@@ -1,1 +1,10 @@
 ### Supported boards for ble5stack examples in simplelink_lowpower_f3_sdk
+* CC2745R10_CS_EVM
+* LP_EM_CC2340R5
+* LP_EM_CC2340R53
+* LP_EM_CC2341R10
+* LP_EM_CC2341R7_Q1
+* LP_EM_CC2745R10_Q1
+* LP_EM_CC2755P10
+* LP_EM_CC2755P20
+* LP_EM_CC2755R10_BG

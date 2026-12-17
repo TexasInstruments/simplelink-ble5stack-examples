@@ -1,0 +1,244 @@
+/*
+ * Copyright (c) 2018, Texas Instruments Incorporated
+ * All rights reserved.
+ */
+// @cliArgs --board /ti/boards/LP_EM_CC2755R10_BG --rtos freertos
+
+/*
+ *  car_node.syscfg
+ */
+
+/* ======== Example Configuration ======== */
+const lpName = system.getScript("/ti/ble/ble_common.js").getLaunchPadName();
+var needsDisplay = false;
+var needsButtons = false;
+var needsLeds = false;
+var needsNvs = true;
+var needsOad = false;
+var needsUartNpi = true;
+var heapSize = 0x00004D50;
+var timerStackSize = 0x00000190;
+var idleStackSize = 0x00000130;
+
+/* ======== BLE ======== */
+var ble = scripting.addModule("/ti/ble/ble");
+ble.deviceRole = "PERIPHERAL_CFG+CENTRAL_CFG";
+ble.basicBLE = true;
+ble.deviceName = "Car Node";
+ble.maxPDUSize = 255;
+ble.appExternalControlMode = true;
+ble.L2CAPCOC = true;
+ble.maxConnNum = 6;
+ble.numOfAdvSets = 1;
+ble.maxRLSize = 6;
+ble.maxBonds = 6;
+ble.bondPairing = "GAPBOND_PAIRING_MODE_WAIT_FOR_REQ";
+ble.disDevBySerUuid = false;
+ble.connectionMonitorRole = true;
+ble.channelSounding = true;
+if (lpName.match(/CC27\d\d/))
+{
+    ble.csMeasureDistance = true;
+}
+ble.rangingClient = true;
+
+// Gap Advertising Flags
+ble.advSet1.advData1.GAP_ADTYPE_FLAGS = true;
+ble.advSet1.advData1.advertisingFlags = ["GAP_ADTYPE_FLAGS_BREDR_NOT_SUPPORTED","GAP_ADTYPE_FLAGS_GENERAL"];
+// Add complete name to the advertising data
+ble.advSet1.advData1.GAP_ADTYPE_LOCAL_NAME_COMPLETE = true;
+// Change the advertising interval to 100 ms
+ble.advSet1.advParam1.primIntMin = 100;
+ble.advSet1.advParam1.primIntMax = 100;
+// Remove all the data from the scan response data
+const connIntervalRange = system.getScript("/ti/ble/ble_common.js").getPeripheralConnIntervalRange();
+ble.advSet1.scanRes1[connIntervalRange] = false;
+ble.advSet1.scanRes1.GAP_ADTYPE_LOCAL_NAME_COMPLETE = false;
+ble.advSet1.scanRes1.GAP_ADTYPE_POWER_LEVEL = false;
+
+// Central configurations
+ble.connIntMin = 30;
+ble.connIntMax = 30;
+ble.scanInt = 1000;
+ble.scanDuration = 5000;
+ble.scanWin = 500;
+ble.dupFilter = "SCAN_FLT_DUP_DISABLE";
+
+// Multiple Antennas Mask Configuration (set after RCL loaded in ble_common.syscfg)
+var rclPbeGpoMask = 0x0C;
+
+/* ======== RCL ======== */
+const RCL = scripting.addModule("/ti/drivers/RCL");
+
+// CC2745R10_CS_EVM: enable 2x2 antenna setup by default
+if (lpName == "CC2745R10_CS_EVM")
+{
+    system.getScript("/ti/ble/ble_common.js").configureCS_EVMAntennas(ble, RCL);
+}
+
+/* ======== POWER ======== */
+var Power = scripting.addModule("/ti/drivers/Power");
+if (typeof needsPowerWfi !== 'undefined' && needsPowerWfi)
+{
+    if (lpName.match(/CC27\d\d/))
+    {
+        Power.policyFunction = "PowerCC27XX_doWFI";
+    }
+    else if (lpName.match(/CC23\d1/))
+    {
+        Power.policyFunction = "PowerCC23X1_doWFI";
+    }
+    else if (lpName.match(/CC23\d\d/))
+    {
+        Power.policyFunction = "PowerCC23X0_doWFI";
+    }
+}
+
+/* ======== RNG ======== */
+var RNG = scripting.addModule("/ti/drivers/RNG");
+RNG.rngReturnBehavior = "RNG_RETURN_BEHAVIOR_BLOCKING";
+
+/* ======== RF Design ======== */
+var rfDesign = scripting.addModule("ti/devices/radioconfig/rfdesign");
+const rfDesignSettings = system.getScript("/ti/common/lprf_rf_design_settings.js").rfDesignSettings;
+for(var setting in rfDesignSettings)
+{
+    rfDesign[setting] = rfDesignSettings[setting];
+}
+
+/* ======== Device ======== */
+var device = scripting.addModule("ti/devices/CCFG");
+const ccfgSettings = system.getScript("/ti/common/lprf_ccfg_settings.js").ccfgSettings;
+for(var setting in ccfgSettings)
+{
+    device[setting] = ccfgSettings[setting];
+}
+
+/* ======== FreeRTOS ======== */
+const FreeRTOS = scripting.addModule("/freertos/FreeRTOS");
+const Settings = scripting.addModule("/ti/posix/freertos/Settings");
+const bleCommon = system.getScript("/ti/ble/.meta/ble_common.js");
+
+FreeRTOS.heapSize = heapSize;
+FreeRTOS.maxPriorities = 10;
+bleCommon.configureTimerTaskPriority(FreeRTOS); // BLE-LOKI-4122: Timer task priority = maxPriorities - 1
+
+// Family-wide heap overrides only where examples do NOT provide board-specific values
+if (lpName.match(/CC27\d\d/i))
+{
+    FreeRTOS.heapSize = 0x00010000;
+}
+else if (lpName.match(/CC23\d+R53/i) || system.deviceData.deviceId.match(/CC23\d+R53/i) || lpName.match(/CC23\d1/))
+{
+    FreeRTOS.heapSize = 0x0000A000;
+}
+
+// Restore stack sizes defined per example
+FreeRTOS.timerStackSize = timerStackSize;
+FreeRTOS.idleStackSize = idleStackSize;
+
+var NVS = scripting.addModule("/ti/drivers/NVS");
+if (needsNvs)
+{
+    var nvs = NVS.addInstance();
+    nvs.internalFlash.regionBase = system.getScript("/ti/ble/ble_common.js").getBondNVBaseAddress();
+    nvs.internalFlash.regionSize = 0x3000;
+    nvs.$name = "CONFIG_NVSINTERNAL";
+}
+
+/* ======== Display (conditional) ======== */
+if (needsDisplay)
+{
+    var Display = scripting.addModule("/ti/display/Display");
+    var displayUART = Display.addInstance();
+    if (system.deviceData.board.components.XDS110UART)
+    {
+        displayUART.$hardware = system.deviceData.board.components.XDS110UART;
+    }
+    displayUART.enableANSI = true;
+    displayUART.uartBufferSize = 128;
+    displayUART.uart.txPinInstance.outputState = "High";
+    displayUART.uart.$name = "CONFIG_UART2_0";
+    displayUART.uart.txPinInstance.$name = "CONFIG_PIN_UART_TX";
+}
+else
+{
+    ble.disableDisplayModule = true;
+    ble.menuSupport = false;
+}
+
+/* ======== UART for NPI (conditional) ======== */
+if (typeof needsUartNpi !== 'undefined' && needsUartNpi)
+{
+    var UART = scripting.addModule("/ti/drivers/UART2", {}, false);
+    var UART1 = UART.addInstance();
+    if (system.deviceData.board.components.XDS110UART)
+    {
+        UART1.$hardware = system.deviceData.board.components.XDS110UART;
+    }
+    UART1.txPinInstance.initialOutputState = "High";
+    UART1.$name = "CONFIG_UART2_0";
+    ble.disableDisplayModule = true;
+}
+
+/* ======== Buttons (conditional) ======== */
+if (needsButtons)
+{
+    const Button = scripting.addModule("/ti/drivers/apps/Button", {}, false);
+    const Button1 = Button.addInstance();
+    const Button2 = Button.addInstance();
+    Button1.$name = "CONFIG_BUTTON_0";
+    if (system.deviceData.board.components["BTN-1"])
+    {
+        Button1.$hardware = system.deviceData.board.components["BTN-1"];
+    }
+    Button2.$name = "CONFIG_BUTTON_1";
+    if (system.deviceData.board.components["BTN-2"])
+    {
+        Button2.$hardware = system.deviceData.board.components["BTN-2"];
+    }
+}
+
+/* ======== LEDs (conditional) ======== */
+if (needsLeds)
+{
+    const GPIO = scripting.addModule("/ti/drivers/GPIO");
+    const GPIO2 = GPIO.addInstance();
+    if (system.deviceData.board.components.LED_GREEN)
+    {
+        GPIO2.$hardware = system.deviceData.board.components.LED_GREEN;
+    }
+    GPIO2.$name = "CONFIG_GPIO_LED_GREEN";
+    const GPIO3 = GPIO.addInstance();
+    if (system.deviceData.board.components.LED_RED)
+    {
+        GPIO3.$hardware = system.deviceData.board.components.LED_RED;
+    }
+    GPIO3.$name = "CONFIG_GPIO_LED_RED";
+}
+
+/* ======== OAD (CC23xx non-secure-boot) ======== */
+/* OAD needs to be added after Bond NVS so Bond NVS handle will remain '0' */
+if(needsOad && !(lpName.match(/CC27\d\d/)) && !(lpName.match(/CC23\d1/)))
+{
+    /* Persistent is enabled differently, as it is relevant only within the persistent example. */
+    if (oadMethod == "OAD_APP_PERSISTENT")
+    {
+        ble.enableOad = true;
+        ble.enablePersistentOad = true;
+        ble.mcubootSignVersion1 = "0.0.1";
+        ble.oadMethod = "NONE";
+    }
+    else if (oadMethod == "MULTISTEP_OAD")
+    {
+        /* For multistep-oad, we need to specifically inset the oadMethod as this string is used
+           by the prebuild script in order to inject the halfModeBuild to the sysconfig file */
+        ble.enableOad = true;
+        ble.oadMethod = "MULTISTEP_OAD";
+    }
+    else
+    {
+        ble.enableOad = true;
+        ble.oadMethod = oadMethod;
+    }
+}
